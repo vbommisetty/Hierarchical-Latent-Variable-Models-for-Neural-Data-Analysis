@@ -1,7 +1,8 @@
 # Hierarchical Latent Variable Models for Neural Data Analysis
 
 ## Authors:
-- **Vaibhav Bommisetty** (vbommisetty@ucsd.edu) 
+- **Vai Bommisetty**
+- **Beomsuk Seo**
 - **Mentor: Mikio Aoi** (maoi@ucsd.edu)  
 
 ---
@@ -48,7 +49,7 @@ The frame below allows you to explore the different probes and even view a video
 To analyze the data, we used a combination of statistical and machine learning techniques:
 
 1. **Sensitive Cluster Identification:** We identified neurons that respond strongly to specific events, such as the appearance of a visual stimulus or the start of a movement. This was done using permutation testing, a method that compares observed neural responses to random shuffles of the data to determine significance.
-2. **Latent Variable Modeling:** We used Probabilistic Canonical Correlation Analysis (PCCA) to uncover hidden patterns in the neural data. PCCA is a statistical method that identifies shared variability between different sets of data, allowing us to model how neural activity relates to behavior.
+2. **Latent Variable Modeling:** We used Probabilistic Canonical Correlation Analysis (PCCA) to uncover hidden patterns in the neural data. PCCA is a statistical method that identifies shared variability between different sets of data, allowing us to test how much activity the two regions share.
 
 
 ---
@@ -224,16 +225,16 @@ document.addEventListener('DOMContentLoaded', function() {
 <!-- END OF CARUSEL -->
 
 <div class="carousel-container" id="carousel2"> <div class="carousel-slide fade">
-        <img src="results/PCCA RMSE from Hierarchical Latent Variable Models.png" alt="PCCA RMSE">
+        <img src="results/pcca_heldout_rmse.png" alt="Held-out PCCA error by number of latent components">
         <div class="carousel-caption">
-            PCCA Reconstruction Error (RMSE) Analysis.
+            Error when predicting SCiw from SCdg on held-out trials.
             </div>
     </div>
 
     <div class="carousel-slide fade">
-        <img src="results/Stim - Cluster 270.png" alt="Stimulus Cluster 270">
+        <img src="results/stimon_cluster_285.png" alt="Permutation test for cluster 285">
         <div class="carousel-caption">
-            Stimulus-aligned activity for Cluster 270.
+            Right-minus-left firing rate around stimulus onset for SCdg cluster 285.
             </div>
     </div>
 
@@ -386,9 +387,11 @@ document.addEventListener('DOMContentLoaded', function() {
 </script>
 
 ### Conclusion:
-Our analysis revealed distinct patterns of neural activity in the SCdg and SCiw regions during decision-making. For example, certain neurons responded more strongly to visual stimuli on the left versus the right, while others were more active during correct versus incorrect choices. Using PCCA, we were able to identify shared patterns of activity that correspond to specific behaviors, such as turning the wheel or receiving feedback.
+On one recording with 826 trials, 15 of 34 good clusters in SCdg and 13 of 34 in SCiw fired differently for left and right stimuli. Using PCCA with 14 shared components, SCdg activity predicted SCiw activity on held-out trials with 26% lower error than a mean-only baseline, so the two layers share a substantial part of their trial-to-trial activity.
 
-However, our results also highlighted some limitations. While PCCA is effective at capturing linear relationships, it struggles with more complex, nonlinear dynamics. This is where methods like GPFA could be more powerful, as they can model smooth, time-varying patterns in neural activity.
+This is a single recording, and part of the shared signal could be slow drift across the session. PCCA is also linear and treats time bins as independent features, so methods such as GPFA could capture smoother dynamics.
+
+*These results were updated in December 2026 after corrections to the analysis code, and they replace the PCCA results in the original paper and poster. The [README](https://github.com/vbommisetty/Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis#corrections-since-the-paper) lists what changed.*
 
 ---
 

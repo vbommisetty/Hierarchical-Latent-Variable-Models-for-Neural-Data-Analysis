@@ -1,59 +1,64 @@
-# Hierarchial Latent Variable Models for Neural Data Analysis
+# Hierarchical Latent Variable Models for Neural Data Analysis
 
-This repository provides a fully reproducible pipeline for performing **Probabilistic Canonical Correlation Analysis (PCCA)** on neural data. The implementation is based on **Gunderson’s PCCA model** with modifications for improved performance and usability.
+How do two neighboring layers of the superior colliculus share information while a mouse makes a decision? This project finds neurons that respond to a visual stimulus in each layer, then uses probabilistic canonical correlation analysis (PCCA) to test how much of one layer's activity can be predicted from the other.
 
-## 📌 Features
-- **Sensitive Cluster Analysis**: Identifies neural clusters with significant task-related activity.
-- **Dimensionality Reduction**: Applies **PCA (Principal Component Analysis)** to preprocess neural data before PCCA.
-- **Canonical Correlation Analysis (CCA) & PCCA**: Performs **CCA & PCCA** to analyze relationships between neural populations.
-- **Automated Plot Generation**: Saves raster plots, PSTHs, RMSE graphs, and correlation matrices to the `results/` folder.
+UC San Diego data science capstone, 2024-25, by Vai Bommisetty and Beomsuk Seo, mentored by Prof. Mikio Aoi.
 
----
+[Project website](https://vbommisetty.github.io/Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis/) · [Paper](Hierarchical%20Latent%20Variable%20Models%20for%20Neural%20Data%20Analysis.pdf) · [Poster](Capstone%20Poster.pdf)
 
-## 🔧 Installation, Setup, and Run
+## Result
 
-### **1. Clone the Repository**
+![Held-out prediction error falls from 51 to 41 as latent components are added, against a baseline of 56](results/pcca_heldout_rmse.png)
+
+On one Neuropixels recording (826 trials), 15 of 34 good clusters in SCdg and 13 of 34 in SCiw responded differently to left and right stimuli. With 14 shared latent components, PCCA predicted SCiw activity from SCdg on held-out trials with 26% lower error than a mean-only baseline (RMSE 41.0 against 55.6).
+
+This is a single recording and a random trial split, so part of the shared signal could be slow drift across the session.
+
+## How it works
+
+1. **Load** spikes and trials from the [International Brain Laboratory](https://www.internationalbrainlab.com/) public dataset and keep clusters that pass quality control.
+2. **Select** clusters by region, then run a permutation test on right-minus-left firing rate in 50 ms bins, with Benjamini-Hochberg correction.
+3. **Reduce** each region's trial-by-trial activity with PCA, fitted on training trials only.
+4. **Fit** PCCA with expectation-maximization and score how well SCdg predicts SCiw on the 25% of trials held out.
+
+| File | What it does |
+|---|---|
+| `run.py` | Runs the pipeline and saves figures to `results/` |
+| `preprocessing.py` | Loading, region selection, permutation tests |
+| `PCCA.py` | PCCA model, adapted from [Gregory Gundersen's implementation](https://github.com/gwgundersen/ml) |
+| `eda.py` | Raster, firing-rate, and permutation-test plots |
+| `tests/` | Tests on simulated data with known structure |
+| `notebooks/` | Original exploratory notebooks |
+
+## Run it
+
+Python 3.10 or newer. The first run downloads the recording and the Allen atlas.
+
 ```sh
 git clone https://github.com/vbommisetty/Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis.git
 cd Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis
-```
-### **2. Create a Virtual Environment** (Recommended, but not required.)
-```sh
-python -m venv env
-source env/bin/activate  # On Windows use: env\Scripts\activate
-```
-
-### **3. Install Dependencies**
-To install the dependencies (Python version 3.11 or higher required!):
-Run the following command from the root directory of the project:
-```
+python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-```
-### **4. Running the Pipeline**
-Run the pipeline with a single command:
-```sh
 python run.py
+pytest
 ```
 
-## 📚 References:
+Use `python run.py --event firstMovement` or `--pid <probe id>` to try another event or recording.
 
-Gunderson, Gregory. 2018a. “Canonical Correlation Analysis in Detail.” https://gregorygundersen.com/blog/2018/07/17/cca/
+## Corrections since the paper
 
-Gunderson, Gregory. 2018b. “Probabilistic Canonical Correlation Analysis in Detail.” https://gregorygundersen.com/blog/2018/09/10/pcca/#klami2015group
+The code was revised in December 2026, and the results above replace the PCCA results in the March 2025 paper and poster.
 
-Jun, James J., Nicholas A. Steinmetz, Joshua H. Siegle, et al. 2017. “Fully Integrated Silicon Probes for High-Density Recording of Neural Activity.” Nature 551 (7679): 232–236.
+- **Region selection.** The original code did not filter clusters by region, so the "SCdg" and "SCiw" inputs were nearly the same set of neurons, mostly from outside the superior colliculus. Clusters are now selected by region.
+- **Permutation test.** Left and right labels were shuffled separately, which made the null distribution too narrow. One label vector is now shuffled.
+- **Noise estimate.** The EM update left out uncertainty in the latent variables, which understated the noise.
+- **Evaluation.** Error was measured on the data used for fitting. It is now measured on held-out trials against a baseline.
 
-Nichols, Thomas E., and Andrew P. Holmes. 2002. “Nonparametric Permutation Tests for Functional Neuroimaging: A Primer with Examples.” Human Brain Mapping 15 (1): 1–25.
+## References
 
-Bonferroni, Carlo Emilio. 1936. “Teoria Statistica Delle Classi e Calcolo Delle Probabilità.” Pubblicazioni del R. Istituto Superiore di Scienze Economiche e Commerciali di Firenze 8: 3–62.
-
-Benjamini, Yoav, and Yosef Hochberg. 1995. “Controlling the False Discovery Rate: A Practical and Powerful Approach to Multiple Testing.” Journal of the Royal Statistical Society: Series B (Methodological) 57 (1): 289–300.
-
-Gold, Joshua I., and Michael N. Shadlen. 2007. “The Neural Basis of Decision Making.” Annual Review of Neuroscience 30: 535–574.
-
-Krauzlis, Richard J., Lee P. Lovejoy, and Alexandre Zénon. 2013. “Superior Colliculus and Visual Spatial Attention.” Annual Review of Neuroscience 36: 165–182.
-
-By Anatomist90 - Own work, CC BY-SA 3.0, https://commons.wikimedia.org/w/index.php?curid=19132821
-
-Sha Lei, Courtney Cheung, Shuyu Wang, and Yutian Shi 2024. "Hierarchial Latent Variable Models for Neural Data Analysis"
-https://github.com/courtneyacheung/Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis/tree/main
+- Bach and Jordan (2006). *A Probabilistic Interpretation of Canonical Correlation Analysis.*
+- Ghahramani and Hinton (1996). *The EM Algorithm for Mixtures of Factor Analyzers.*
+- Gundersen (2018). [*Probabilistic Canonical Correlation Analysis in Detail.*](https://gregorygundersen.com/blog/2018/09/10/pcca/)
+- Benjamini and Hochberg (1995). *Controlling the False Discovery Rate.*
+- Related capstone by Lei, Cheung, Wang, and Shi (2024): [repository](https://github.com/courtneyacheung/Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis)
+- Superior colliculus image: Anatomist90, CC BY-SA 3.0, [Wikimedia Commons](https://commons.wikimedia.org/w/index.php?curid=19132821)

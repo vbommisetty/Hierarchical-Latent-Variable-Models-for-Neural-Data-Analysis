@@ -1,136 +1,103 @@
-# PCCA Implementation modified from Gunderson's at https://github.com/gwgundersen/ml/blob/master/probabilistic_canonical_correlation_analysis.py
+"""Probabilistic canonical correlation analysis, fitted with EM.
 
-"""============================================================================
-Probabilistic canonical correlation analysis. For references in comments:
+Adapted from Gregory Gundersen's implementation:
+https://github.com/gwgundersen/ml/blob/master/probabilistic_canonical_correlation_analysis.py
 
-    A Probabilistic Interpretation of Canonical Correlation Analysis.
-    Bach, Jordan (2006).
-
-    The EM algorithm for mixtures of factor analyzers.
-    Ghahramani, Hinton (1996).
-============================================================================"""
+References in comments:
+    Bach & Jordan (2006), A Probabilistic Interpretation of Canonical Correlation Analysis.
+    Ghahramani & Hinton (1996), The EM Algorithm for Mixtures of Factor Analyzers.
+"""
 
 import numpy as np
 
-inv = np.linalg.inv
-
-
-# -----------------------------------------------------------------------------
 
 class PCCA:
+    """Two views that share latent factors: x_i = W_i z + mean_i + noise_i.
 
-    def __init__(self, n_components, n_iters, regularization=1.0):
-        """Initialize probabilistic CCA model.
-        """
+    The noise covariance is block diagonal, so anything correlated across the
+    two views has to go through the shared latent variable z.
+    """
+
+    def __init__(self, n_components, n_iters=100, regularization=1e-3, seed=0):
         self.k = n_components
         self.n_iters = n_iters
         self.reg = regularization
+        self.seed = seed
 
     def fit(self, X1, X2):
-        """Fit model via EM.
-        """
-        self._init_params(X1, X2)
-        #np.linalg.cholesky(self.Psi)
-        print('is psd')
+        """Fit by EM. X1 and X2 have shape (samples, features) with matching rows."""
+        if len(X1) != len(X2):
+            raise ValueError("X1 and X2 need the same number of samples.")
+        self.p1, self.p2 = X1.shape[1], X2.shape[1]
+        X = np.hstack([X1, X2])
+        self.mean = X.mean(axis=0)
+        X = X - self.mean
+        self.S = X.T @ X / len(X)
+
+        rng = np.random.default_rng(self.seed)
+        scale = np.sqrt(np.diag(self.S).mean() / self.k)
+        self.W = scale * rng.standard_normal((self.p1 + self.p2, self.k))
+        self.Psi = self._block_diagonal(self.S)
+
+        self.log_likelihoods = [self._log_likelihood()]
         for _ in range(self.n_iters):
             self._em_step()
-            #np.linalg.cholesky(self.Psi)
+            self.log_likelihoods.append(self._log_likelihood())
+        return self
 
     def transform(self, X1, X2):
-        """Embed data using fitted model.
-        """
-        X = np.hstack([X1, X2]).T
-        Psi_inv = inv(self.Psi)
-        M = inv(np.eye(self.k) + self.W.T @ Psi_inv @ self.W)
-        Z = M @ self.W.T @ Psi_inv @ X
-        return Z.T
+        """Posterior mean of the shared latents, shape (samples, components)."""
+        return (np.hstack([X1, X2]) - self.mean) @ self._posterior(self.W, self.Psi)[0].T
 
     def fit_transform(self, X1, X2):
-        self.fit(X1, X2)
-        return self.transform(X1, X2)
+        return self.fit(X1, X2).transform(X1, X2)
 
-    def sample(self, n_samples=None):
-        """Sample from the fitted model.
-        """
+    def reconstruct(self, X1, X2):
+        """Expected value of both views given the shared latents."""
+        X = self.transform(X1, X2) @ self.W.T + self.mean
+        return X[:, :self.p1], X[:, self.p1:]
 
-        if n_samples is None:
-          n_samples = self.n
+    def predict_second(self, X1):
+        """Predict view 2 from view 1 alone, through the shared latents."""
+        beta, _ = self._posterior(self.W[:self.p1], self.Psi[:self.p1, :self.p1])
+        Z = (X1 - self.mean[:self.p1]) @ beta.T
+        return Z @ self.W[self.p1:].T + self.mean[self.p1:]
 
-        Psi_inv = inv(self.Psi)
-        M = inv(np.eye(self.k) + self.W.T @ Psi_inv @ self.W)
-        Z_post_mean = M @ self.W.T @ Psi_inv @ self.X
+    def sample(self, n_samples, rng=None):
+        """Draw new data from the fitted model."""
+        rng = np.random.default_rng() if rng is None else rng
+        Z = rng.standard_normal((n_samples, self.k))
+        noise = rng.multivariate_normal(np.zeros(len(self.Psi)), self.Psi, size=n_samples)
+        X = Z @ self.W.T + self.mean + noise
+        return X[:, :self.p1], X[:, self.p1:]
 
-        X_mean = self.W @ Z_post_mean
-        X_samples = np.zeros((self.n, self.p))
-        for i in range(self.n):
-            X_samples[i] = np.random.multivariate_normal(X_mean[:, i], self.Psi)
+    # ----------------------------------------------------------------- internals
 
-        # Partition the columns => (X1, X2)
-        X1_samples = X_samples[:, :self.p1]  # shape => (n, p1)
-        X2_samples = X_samples[:, self.p1:]  # shape => (n, p2)
-
-        return X1_samples, X2_samples
-
-# -----------------------------------------------------------------------------
+    @staticmethod
+    def _posterior(W, Psi):
+        """Projection beta and covariance M of p(z | x) (Ghahramani & Hinton, eq. 2)."""
+        Psi_inv_W = np.linalg.solve(Psi, W)
+        M = np.linalg.inv(np.eye(W.shape[1]) + W.T @ Psi_inv_W)
+        return M @ Psi_inv_W.T, M
 
     def _em_step(self):
-        Psi_inv = inv(self.Psi)
-        M = inv(np.eye(self.k) + self.W.T @ Psi_inv @ self.W)
-        Z = M @ self.W.T @ Psi_inv @ self.X
-        Ezz = Z @ Z.T + self.n * M
+        beta, M = self._posterior(self.W, self.Psi)
+        S_beta = self.S @ beta.T
+        Ezz = M + beta @ S_beta
+        self.W = np.linalg.solve(Ezz, S_beta.T).T
+        # Uses E[zz'], not just E[z]E[z]', so latent uncertainty stays in the noise term.
+        self.Psi = self._block_diagonal(self.S - self.W @ S_beta.T)
 
-        # Update W explicitly
-        W_new = (self.X @ Z.T) @ inv(Ezz)
+    def _block_diagonal(self, A):
+        out = np.zeros_like(A)
+        p1 = self.p1
+        out[:p1, :p1] = A[:p1, :p1]
+        out[p1:, p1:] = A[p1:, p1:]
+        return (out + out.T) / 2 + self.reg * np.eye(len(A))
 
-        # Compute residuals explicitly
-        X_recon = W_new @ Z
-        residual = self.X - X_recon
-
-        # Clearly separate Psi1 and Psi2
-        residual1 = residual[:self.p1, :]
-        residual2 = residual[self.p1:, :]
-
-        Psi1_new = (residual1 @ residual1.T) / self.n + self.reg * np.eye(self.p1)
-        Psi2_new = (residual2 @ residual2.T) / self.n + self.reg * np.eye(self.p2)
-
-        # Combine Psi clearly
-        self.Psi = np.block([
-            [Psi1_new, np.zeros((self.p1, self.p2))],
-            [np.zeros((self.p2, self.p1)), Psi2_new]
-        ])
-
-        # Update W
-        self.W = (self.X @ Z.T) @ inv(Ezz)
-
-
-
-    def _init_params(self, X1, X2):
-        """Initialize parameters.
-        """
-        self.X1, self.X2 = X1, X2
-        self.n, self.p1 = self.X1.shape
-        _, self.p2 = self.X2.shape
-        self.p = self.p1 + self.p2
-
-        # Initialize sample covariances matrices.
-        self.X = np.hstack([X1, X2]).T
-        assert(self.X.shape == (self.p, self.n))
-        self.Sigma1 = np.cov(self.X1.T)
-        assert(self.Sigma1.shape == (self.p1, self.p1))
-        self.Sigma2 = np.cov(self.X2.T)
-        assert(self.Sigma2.shape == (self.p2, self.p2))
-
-        # Initialize W.
-        W1 = np.random.random((self.p1, self.k))
-        W2 = np.random.random((self.p2, self.k))
-        self.W = np.vstack([W1, W2])
-        assert(self.W.shape == (self.p, self.k))
-
-        # Initialize Psi.
-        prior_var1 = 1
-        prior_var2 = 1
-        Psi1 = prior_var1 * np.eye(self.p1)
-        Psi2 = prior_var2 * np.eye(self.p2)
-        Psi = np.block([[Psi1, np.zeros((self.p1, self.p2))],
-                        [np.zeros((self.p2, self.p1)), Psi2]])
-        self.Psi = Psi
+    def _log_likelihood(self):
+        """Average log-likelihood per sample."""
+        C = self.W @ self.W.T + self.Psi
+        _, logdet = np.linalg.slogdet(C)
+        return -0.5 * (len(C) * np.log(2 * np.pi) + logdet
+                       + np.trace(np.linalg.solve(C, self.S)))

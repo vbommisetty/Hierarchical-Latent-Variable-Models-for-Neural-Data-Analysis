@@ -1,118 +1,39 @@
-import numpy as np
-import matplotlib.pyplot as plt
-from one.api import ONE
-from brainbox.io.one import SpikeSortingLoader
-from iblatlas.atlas import AllenAtlas
-from statsmodels.stats.multitest import multipletests
-from brainbox.singlecell import bin_spikes2D,bin_spikes
-from brainbox.io.one import SessionLoader, SpikeSortingLoader
+"""Exploratory plots for single clusters: permutation-test curves, PSTHs and rasters."""
 
 import os
 
-def get_diff_arrays_for_one_cluster(pid,
-                                    sl,
-                                    cluster_id,
-                                    event_times,
-                                    pre_time=0.5,
-                                    post_time=0.5,
-                                    bin_size=0.05,
-                                    alpha=0.005,
-                                    n_shuffles=500):
+import matplotlib.pyplot as plt
+import numpy as np
+from brainbox.singlecell import bin_spikes
+
+from preprocessing import (
+    bin_events,
+    load_cluster_data,
+    load_probe,
+    permutation_test,
+    sort_trials_condition,
+    stimulus_side,
+)
+
+
+def get_diff_arrays_for_one_cluster(probe, cluster_id, event="stimOn", pre_time=0.5,
+                                    post_time=0.5, bin_size=0.05, alpha=0.005,
+                                    n_shuffles=500, seed=0):
+    """Permutation test of right-minus-left firing rate for one cluster.
+
+    Returns the observed difference, the shuffled null distribution, a mask of
+    significant time bins, and the bin centers.
     """
-    Bins spikes around event_times for the specified cluster_id,
-    computes:
-      obs_diff: observed (Right - Left) difference in each time bin,
-      shuffled_diff: the null distribution of differences (via label shuffling),
-      final_reject: boolean mask of significant time bins after corrections,
-      time_bins: the bin centers from the binning.
-
-    Returns
-    -------
-    obs_diff : 1D array
-        Observed (Right - Left) difference in firing rate at each time bin.
-    shuffled_diff : 2D array
-        Null distribution from shuffled trial labels (shape n_shuffles x n_bins).
-    final_reject : 1D boolean array
-        True for bins that remain significant after multiple-comparisons correction.
-    time_bins : 1D array
-        The bin centers for plotting (same length as obs_diff).
-    """
-    # --- Load the data ---
-    one = ONE()
-    ba = AllenAtlas()
-    ssl = SpikeSortingLoader(pid=pid, one=one, atlas=ba)
-    spikes, clusters, channels = ssl.load_spike_sorting()
-    clusters = ssl.merge_clusters(spikes, clusters, channels)
-
-    # --- Define the full set of cluster IDs ---
-    cluster_ids = np.unique(spikes['clusters'])
-
-    # --- Convert event_times to numpy array ---
-    event_times = np.asarray(event_times)
-
-    # --- Bin spikes for ALL clusters in cluster_ids ---
-    # This gives us a raster with shape (nTrials, nClusters, nBins)
-    # plus the bin center times.
-    raster_3D, time_bins = bin_spikes2D(
-        spikes['times'],        # full spike times
-        spikes['clusters'],     # each spike's cluster ID
-        cluster_ids,            # the set of cluster IDs we're including
-        event_times,
-        pre_time=pre_time,
-        post_time=post_time,
-        bin_size=bin_size
+    rates, time_bins, keep = bin_events(
+        probe, [cluster_id], event, pre_time=pre_time, post_time=post_time, bin_size=bin_size
     )
-
-    # Convert spike counts to firing rates
-    raster_3D = raster_3D / bin_size  # shape => (nTrials, nClusters, nBins)
-
-    # --- Find the index for 'cluster_id' within 'cluster_ids' ---
-    matching_idx = np.where(cluster_ids == cluster_id)[0]
-    if len(matching_idx) == 0:
-        raise IndexError(f"Cluster {cluster_id} not found in cluster_ids.")
-    cluster_idx = matching_idx[0]
-
-    # --- Identify "left" vs "right" trials ---
-    left_idx = ~np.isnan(sl.trials['contrastLeft'])
-    right_idx = ~np.isnan(sl.trials['contrastRight'])
-
-    # Extract just this cluster's data => shape (nTrials, nBins)
-    cluster_raster = raster_3D[:, cluster_idx, :]
-
-    # --- Observed difference (Right - Left) in each bin ---
-    obs_diff = (
-        np.nanmean(cluster_raster[right_idx, :], axis=0) -
-        np.nanmean(cluster_raster[left_idx, :], axis=0)
+    is_right = stimulus_side(probe["trials"])[keep]
+    obs_diff, null, reject = permutation_test(
+        rates[:, 0, :], is_right, alpha=alpha, n_shuffles=n_shuffles,
+        rng=np.random.default_rng(seed)
     )
+    return obs_diff, null, reject, time_bins
 
-    # --- Build null distribution via shuffling ---
-    n_bins = cluster_raster.shape[1]
-    shuffled_diff = np.zeros((n_shuffles, n_bins))
-    for s in range(n_shuffles):
-        perm_left = np.random.permutation(left_idx)
-        perm_right = np.random.permutation(right_idx)
-        shuffled_diff[s, :] = (
-            np.nanmean(cluster_raster[perm_right, :], axis=0) -
-            np.nanmean(cluster_raster[perm_left, :], axis=0)
-        )
-
-    # --- Compute p-values (two-sided) ---
-    p_vals = np.mean(np.abs(shuffled_diff) >= np.abs(obs_diff), axis=0)
-
-    # --- Multiple-comparisons correction ---
-    bonf_threshold = alpha / n_bins
-    bonf_reject = (p_vals < bonf_threshold)
-
-    remaining = p_vals[bonf_reject]
-    if len(remaining) > 0:
-        _, p_fdr_corrected, _, _ = multipletests(remaining, alpha=alpha, method='fdr_bh')
-        final_reject = np.copy(bonf_reject)
-        final_reject[bonf_reject] = (p_fdr_corrected < alpha)
-    else:
-        final_reject = np.zeros_like(p_vals, dtype=bool)
-
-    # Return arrays needed for plotting
-    return obs_diff, shuffled_diff, final_reject, time_bins
 
 def plot_difference_with_significance(time_bins,
                                       obs_diff,
@@ -167,98 +88,8 @@ def plot_difference_with_significance(time_bins,
     plt.xlabel("Time (s)")
     plt.ylabel("Difference in Firing Rate (Hz)")
     plt.legend()
-    plt.savefig(f"results/{title}.png", dpi=300, bbox_inches='tight')
+    plt.savefig(f"results/{title.replace(" - ", "_").replace(" ", "_").lower()}.png", dpi=300, bbox_inches='tight')
     plt.close()
-
-def load_cluster_data(pid, cluster_id, one, ba):
-    """
-    Loads spikes and trials for the given probe insertion ID (pid),
-    filters to 'good' clusters, and returns:
-      - spikes_g (dict of spike times/clusters for good clusters)
-      - sl (SessionLoader with sl.trials)
-      - cluster_id (the same, but we confirm it's 'good')
-    Raises ValueError if cluster_id not found among good clusters.
-    """
-
-    # --- load the spike data ---
-    ssl = SpikeSortingLoader(pid=pid, one=one, atlas=ba)
-    spikes, clusters, channels = ssl.load_spike_sorting()
-    clusters = ssl.merge_clusters(spikes, clusters, channels)
-
-    # --- filter to good clusters ---
-    good_mask = (clusters['label'] >= 0.5) #kinda good clusters
-    good_cluster_ids = clusters['cluster_id'][good_mask]
-    if cluster_id not in good_cluster_ids:
-        raise ValueError(f"Cluster {cluster_id} is not labeled 'good' or not found in this PID.")
-
-    # filter spikes
-    good_spk_idx = np.where(np.isin(spikes['clusters'], good_cluster_ids))[0]
-    spikes_g = {k: v[good_spk_idx] for k, v in spikes.items()}
-
-    # print how many SCdg clusters we have
-    scdg_mask = (clusters['acronym'][good_mask] == 'SCdg')
-    scdg_ids = clusters['cluster_id'][good_mask][scdg_mask]
-    print(f"SCdg clusters found: {scdg_ids}")
-
-    # --- Load trials ---
-    eid, pname = one.pid2eid(pid)
-    sl = SessionLoader(eid=eid, one=one)
-    sl.load_trials()
-
-    return spikes_g, clusters, sl
-
-
-def sort_trials_condition(sl, condition='left-right'):
-    """
-    Returns (trial_idx, dividers, colors, labels) for the specified condition.
-    Conditions:
-      1) 'left-right': sorts by choice=-1 (left) vs choice=+1 (right)
-      2) 'correct-incorrect': uses sl.trials['feedbackType'] == 1 => correct, 0 => incorrect
-      3) 'all': lumps all trials together
-    """
-
-    valid_idx = np.arange(len(sl.trials))
-    if 'choice' in sl.trials.columns:
-        pass
-
-    # build arrays
-    choice = sl.trials['choice'].to_numpy()
-    fb_type = None
-    if 'feedbackType' in sl.trials.columns:
-        fb_type = sl.trials['feedbackType'].to_numpy()
-
-    if condition == 'left-right':
-        left_idx = np.where(choice == -1)[0]
-        right_idx = np.where(choice == 1)[0]
-        trial_idx = np.concatenate([left_idx, right_idx])
-        dividers = [len(left_idx)]
-        colors = ['orange', 'purple']
-        labels = ['Left', 'Right']
-
-    elif condition == 'correct-incorrect':
-        if fb_type is None:
-            raise ValueError("feedbackType not found in sl.trials; can't do correct-incorrect sort.")
-        corr_idx = np.where(fb_type > 0)[0]
-        incorr_idx = np.where(fb_type < 0)[0]
-        trial_idx = np.concatenate([corr_idx, incorr_idx])
-        dividers = [len(corr_idx)]
-        colors = ['green', 'red']
-        labels = ['Correct', 'Incorrect']
-
-    elif condition == 'all':
-        # All trials in one block
-        trial_idx = np.arange(len(sl.trials))
-        dividers = []
-        colors = ['gray']
-        labels = ['All Trials']
-    else:
-        raise ValueError(f"Unknown condition: {condition}")
-
-    # Filter out any out-of-range indices if needed
-    trial_idx = trial_idx[trial_idx < len(sl.trials)]
-
-    return trial_idx, dividers, colors, labels
-
 
 def plot_raster_psth(axs, spike_times, event_times, trial_idx, dividers, colors, labels,
                      pre_time=0.5, post_time=1.0, raster_bin=0.01, psth_bin=0.02):
@@ -271,12 +102,15 @@ def plot_raster_psth(axs, spike_times, event_times, trial_idx, dividers, colors,
     - pre_time, post_time: time window for binning
     - raster_bin, psth_bin: bin sizes for raster and PSTH
     """
-    # drop nans
-    not_nan = ~np.isnan(event_times)
-    event_times = event_times[not_nan]
+    # Drop trials with no event time, block by block so the dividers stay aligned.
+    has_event = ~np.isnan(event_times)
+    blocks = [block[has_event[block]] for block in np.split(np.asarray(trial_idx), dividers)]
+    trial_idx = np.concatenate(blocks)
+    dividers = list(np.cumsum([len(block) for block in blocks])[:-1])
 
-    trial_idx = [t for t in trial_idx if t < len(event_times)]
-    trial_idx = np.array(trial_idx)
+    # Reorder events by condition, so row i of the raster is trial_idx[i].
+    event_times = event_times[trial_idx]
+    trial_idx = np.arange(len(trial_idx))
 
     raster, t_raster = bin_spikes(
         spike_times, event_times, pre_time=pre_time, post_time=post_time,

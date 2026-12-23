@@ -1,8 +1,9 @@
-numpy>=1.21.0
-matplotlib>=3.4.0
-statsmodels>=0.12.0
-ibllib
-brainbox
+# ibllib provides the `brainbox` module. The PyPI package named brainbox is unrelated.
+ibllib>=3.2
+ONE-api>=3.0
 iblatlas
-ONE-api
-scikit-learn>=0.24.0
+numpy
+matplotlib
+scikit-learn
+statsmodels
+pytest
