@@ -13,7 +13,7 @@ How does the brain make decisions? This project dives into the neural mechanisms
 ---
 
 ## Introduction:
-Decision-making is a fundamental part of life, from choosing what to eat to making complex decisions at work. But how does the brain make these decisions? To answer this, we study the **superior colliculus (SC)**, a mid-brain region involved in processing sensory information and guiding actions. Specifically, we focus on two subregions of the SC—**SCdg** and **SCiw**—which play key roles in integrating sensory inputs and generating motor outputs. By analyzing neural activity in these regions, we aim to uncover how the brain encodes decision-making processes.
+Decision-making is a fundamental part of life, from choosing what to eat to making complex decisions at work. But how does the brain make these decisions? To answer this, we study the **superior colliculus (SC)**, a mid-brain region involved in processing sensory information and guiding actions. Specifically, we focus on two neighboring layers of the SC, the deep gray layer (**SCdg**) and the intermediate white layer (**SCiw**), which the Allen brain atlas labels as motor related. By analyzing neural activity in these regions, we aim to uncover how the brain encodes decision-making processes.
 
 <img src="images/superior%20colliculus.png"
      alt="[The Superior Colliculus is highlighted in green. Although this image is of a human brain, the superior colliculus is present in all vertebrates, including mice.]"
@@ -24,7 +24,7 @@ Decision-making is a fundamental part of life, from choosing what to eat to maki
 ## Background:
 
 ### Decision-Making Task:
-Mice were trained to perform a visual decision-making task. They were shown visual patterns (striped gratings) on either the left or right side of a screen and had to turn a steering wheel in the corresponding direction to receive a reward. Correct choices were rewarded with a drop of sugar water, while incorrect choices resulted in a timeout. This task allowed us to study how neural activity changes during sensory processing, decision-making, and feedback.
+Mice were trained to perform a visual decision-making task. They were shown visual patterns (striped gratings) on either the left or right side of a screen and had to turn a wheel to bring the pattern to the middle of the screen to receive a reward. Correct choices were rewarded with a drop of sugar water, while incorrect choices resulted in a timeout. This task allowed us to study how neural activity changes during sensory processing, decision-making, and feedback.
 
 ### Data:
 We used data from the **International Brain Laboratory (IBL)**, one of the largest collections of neural recordings in neuroscience. The dataset includes recordings from 139 mice, with activity from over 600,000 neural units captured using advanced **Neuropixels probes**. These probes allow us to measure the activity of hundreds of neurons simultaneously, providing a detailed view of how different brain regions work together.
@@ -62,21 +62,21 @@ To analyze the data, we used a combination of statistical and machine learning t
 
 <div class="carousel-container">
     <div class="carousel-slide fade">
-        <img src="results/PID_3675290c-8134-4598-b924-83edb7940269_Cluster_328_all.png" alt="Cluster 328 All Trials">
+        <img src="results/cluster_328_all.png" alt="Cluster 328 All Trials">
         <div class="carousel-caption">
             Neural activity of Cluster 328 across all trials.
             </div>
     </div>
 
     <div class="carousel-slide fade">
-        <img src="results/PID_3675290c-8134-4598-b924-83edb7940269_Cluster_328_correct-incorrect.png" alt="Cluster 328 Correct vs Incorrect">
+        <img src="results/cluster_328_correct-incorrect.png" alt="Cluster 328 Correct vs Incorrect">
         <div class="carousel-caption">
             Cluster 328 activity: comparing correct vs. incorrect trials.
             </div>
     </div>
 
     <div class="carousel-slide fade">
-        <img src="results/PID_3675290c-8134-4598-b924-83edb7940269_Cluster_328_left-right.png" alt="Cluster 328 Left vs Right Stimulus">
+        <img src="results/cluster_328_left-right.png" alt="Cluster 328 Left vs Right Stimulus">
         <div class="carousel-caption">
             Cluster 328 activity: comparing responses to left vs. right stimuli.
             </div>
@@ -386,20 +386,37 @@ document.addEventListener('DOMContentLoaded', function() {
 
 </script>
 
+### Extension, December 2026: 15 recordings and a Gaussian process model
+
+<img src="results/model_comparison.png"
+     alt="Held-out variance explained by four models across 15 recordings, with a wrong-trial control for each"
+     style="max-width: 100%; height: auto; display: block; margin: 15px auto;">
+
+*Each dot is one recording and each bar is the average.*
+
+<img src="results/shared_signals.png"
+     alt="The strongest shared signal separates left from right choices about 0.3 seconds after the stimulus"
+     style="max-width: 100%; height: auto; display: block; margin: 15px auto;">
+
+*Shared signals from one recording. The model was never told the mouse's choice.*
+
 ### Conclusion:
-On one recording with 826 trials, 15 of 34 good clusters in SCdg and 13 of 34 in SCiw fired differently for left and right stimuli. Using PCCA with 14 shared components, SCdg activity predicted SCiw activity on held-out trials with 26% lower error than a mean-only baseline, so the two layers share a substantial part of their trial-to-trial activity.
+Across 15 recordings from 12 mice, SCdg activity predicts about 25% of the trial-to-trial variance in SCiw on trials the models never saw. Pairing the wrong trials still explains about 11%, which reflects slow drift, so over half of the prediction is specific to the trial.
 
-This is a single recording, and part of the shared signal could be slow drift across the session. PCCA is also linear and treats time bins as independent features, so methods such as GPFA could capture smoother dynamics.
+Gaussian Process Factor Analysis (GPFA), which lets hidden signals change smoothly over time, beats the same model without smoothness in 14 of 15 recordings. It matches PCCA and ridge regression but does not beat them.
 
-*These results were updated in December 2026 after corrections to the analysis code, and they replace the PCCA results in the original paper and poster. The [README](https://github.com/vbommisetty/Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis#corrections-since-the-paper) lists what changed.*
+Shared activity does not prove that the layers communicate. Both could follow a third brain area or the mouse's movements.
+
+*These results were added in December 2026 after corrections to the analysis code, and they replace the PCCA results in the original paper and poster. The [README](https://github.com/vbommisetty/Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis#corrections-since-the-paper) lists what changed.*
 
 ---
 
 ## Future Work:
 To build on this research, we plan to:
-1. Explore **Gaussian Process Factor Analysis (GPFA)** to better capture nonlinear relationships and temporal dynamics in neural data.
-2. Investigate other brain regions involved in decision-making to understand how different areas work together.
-3. Develop more efficient computational methods to handle the large-scale data generated by modern neuroscience experiments.
+1. Add measured wheel and body movement, to see how much of the shared activity it explains.
+2. Allow a time delay between the layers, which could hint at which one leads.
+3. Investigate other brain regions involved in decision-making to understand how different areas work together.
+4. Develop more efficient computational methods to handle the large-scale data generated by modern neuroscience experiments.
 
 By combining advanced statistical models with high-resolution neural recordings, we hope to uncover new insights into how the brain makes decisions and ultimately contribute to a deeper understanding of brain function.
 

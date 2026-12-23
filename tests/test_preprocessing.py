@@ -1,7 +1,9 @@
 import numpy as np
+import pandas as pd
 import pytest
 
-from preprocessing import find_shared_probe, permutation_test, region_cluster_ids
+from preprocessing import (find_shared_probe, permutation_test, region_cluster_ids,
+                           sort_trials_condition)
 
 
 def test_region_filter_keeps_only_that_region():
@@ -38,3 +40,11 @@ def test_finds_a_real_difference_and_only_there():
     observed, _, reject = permutation_test(rates, is_right, n_shuffles=2000, rng=rng)
     assert reject.tolist() == [False] * 6 + [True] * 4
     assert np.all(observed[6:] > 1)
+
+
+def test_left_right_blocks_follow_the_stimulus_side():
+    nan = np.nan
+    trials = pd.DataFrame({"contrastLeft": [1.0, nan, 0.0, nan], "contrastRight": [nan, 0.5, nan, 0.0]})
+    order, dividers, _, labels = sort_trials_condition(trials, "left-right")
+    assert order.tolist() == [0, 2, 1, 3] and dividers == [2]
+    assert labels == ["Left stimulus", "Right stimulus"]

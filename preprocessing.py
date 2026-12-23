@@ -24,16 +24,8 @@ def load_probe(pid, one, atlas):
     eid, _ = one.pid2eid(pid)
     session = SessionLoader(eid=eid, one=one)
     session.load_trials()
-    return {"pid": pid, "spikes": spikes, "clusters": clusters,
-            "session": session, "trials": session.trials}
-
-
-def load_cluster_data(pid, cluster_id, one, atlas):
-    """Load a probe and check that `cluster_id` is one of its good clusters."""
-    probe = load_probe(pid, one, atlas)
-    if cluster_id not in probe["clusters"]["cluster_id"]:
-        raise ValueError(f"Cluster {cluster_id} is not a good cluster on probe {pid}.")
-    return probe["spikes"], probe["clusters"], probe["session"]
+    return {"name": pid, "spikes": spikes, "clusters": clusters,
+            "trials": session.trials}
 
 
 def region_cluster_ids(clusters, acronym):
@@ -123,7 +115,7 @@ def find_sensitive_clusters(probe, region, event="stimOn", min_bins=5, max_clust
     """
     ids = region_cluster_ids(probe["clusters"], region)
     if len(ids) == 0:
-        raise ValueError(f"No good clusters in {region} on probe {probe['pid']}.")
+        raise ValueError(f"No good clusters in {region} on probe {probe['name']}.")
 
     rates, _, keep = bin_events(probe, ids, event, pre_time, post_time, bin_size)
     is_right = stimulus_side(probe["trials"])[keep]
@@ -148,24 +140,23 @@ def build_pcca_matrix(probe, cluster_ids, event="stimOn", pre_time=0.5, post_tim
     return rates.reshape(rates.shape[0], -1)
 
 
-def sort_trials_condition(session, condition="left-right"):
+def sort_trials_condition(trials, condition="left-right"):
     """Return (trial_idx, dividers, colors, labels) for plotting trials by condition.
 
-    'left-right' sorts by choice, 'correct-incorrect' by feedback, and 'all'
-    keeps every trial in one block.
+    'left-right' sorts by stimulus side, 'correct-incorrect' by feedback, and
+    'all' keeps every trial in one block.
     """
-    trials = session.trials
     if condition == "left-right":
-        choice = trials["choice"].to_numpy()
-        blocks = [np.where(choice == -1)[0], np.where(choice == 1)[0]]
-        colors, labels = ["orange", "purple"], ["Left", "Right"]
+        is_right = stimulus_side(trials)
+        blocks = [np.where(~is_right)[0], np.where(is_right)[0]]
+        colors, labels = ["orange", "purple"], ["Left stimulus", "Right stimulus"]
     elif condition == "correct-incorrect":
         feedback = trials["feedbackType"].to_numpy()
         blocks = [np.where(feedback > 0)[0], np.where(feedback < 0)[0]]
         colors, labels = ["green", "red"], ["Correct", "Incorrect"]
     elif condition == "all":
         blocks = [np.arange(len(trials))]
-        colors, labels = ["gray"], ["All Trials"]
+        colors, labels = ["gray"], ["All trials"]
     else:
         raise ValueError(f"Unknown condition: {condition}")
 

@@ -1,7 +1,6 @@
 """Run the full analysis on one IBL probe and save figures to results/."""
 
 import argparse
-import logging
 import os
 
 import matplotlib
@@ -11,6 +10,9 @@ import numpy as np
 from sklearn.decomposition import PCA
 from sklearn.model_selection import train_test_split
 
+from eda import (get_diff_arrays_for_one_cluster, plot_cluster_all,
+                 plot_difference_with_significance)
+from ibl_public import find_recording, load_recording
 from PCCA import PCCA
 from preprocessing import (
     build_pcca_matrix,
@@ -20,7 +22,7 @@ from preprocessing import (
 )
 
 REGIONS = ("SCdg", "SCiw")
-DEFAULT_PID = "3675290c-8134-4598-b924-83edb7940269"  # passes through both regions
+DEFAULT_RECORDING = "KS022_2019-12-09_probe00"  # the 2025 paper's: probe 3675290c
 
 
 def rmse(a, b):
@@ -50,29 +52,33 @@ def evaluate_latent_dims(X1, X2, dims, n_pcs=50, n_iters=100, seed=0):
     return errors, baseline
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pid", default=DEFAULT_PID,
-                        help="probe insertion ID, or 'auto' to search for one covering both regions")
-    parser.add_argument("--event", default="stimOn",
-                        choices=["stimOn", "firstMovement", "feedback"])
-    parser.add_argument("--max-dims", type=int, default=14)
-    args = parser.parse_args()
-
+def load(args):
+    """A listed recording from the public bucket, or any other probe through ONE."""
+    if not args.pid:
+        return load_recording(find_recording(args.recording), args.cache)
     from iblatlas.atlas import AllenAtlas
     from one.api import ONE
-    from eda import (get_diff_arrays_for_one_cluster, plot_cluster_all,
-                     plot_difference_with_significance)
-
-    logging.getLogger("ibllib").setLevel(logging.CRITICAL)
-    os.makedirs("results", exist_ok=True)
 
     # 'international' is the public password IBL publishes for this open server.
     one = ONE(base_url="https://openalyx.internationalbrainlab.org",
               password="international", silent=True)
-    atlas = AllenAtlas()
     pid = find_shared_probe(one, REGIONS) if args.pid == "auto" else args.pid
-    probe = load_probe(pid, one, atlas)
+    return load_probe(pid, one, AllenAtlas())
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--recording", default=DEFAULT_RECORDING,
+                        help="name, or part of a name, from recordings.csv")
+    parser.add_argument("--pid", help="any other IBL probe insertion ID, or 'auto' to search "
+                                      "for one covering both regions (needs IBL's server)")
+    parser.add_argument("--cache", default="data", help="folder for downloads")
+    parser.add_argument("--event", default="stimOn",
+                        choices=["stimOn", "firstMovement", "feedback"])
+    parser.add_argument("--max-dims", type=int, default=14)
+    args = parser.parse_args()
+    os.makedirs("results", exist_ok=True)
+    probe = load(args)
 
     sensitive = {}
     for region in REGIONS:
@@ -86,14 +92,18 @@ def main():
                                                               post_time=1.0)
     plot_difference_with_significance(bins, obs, null, reject,
                                       title=f"{args.event} - Cluster {example}")
-    plot_cluster_all(pid=pid, cluster_id=example, one=one, ba=atlas)
+    plot_cluster_all(probe, example)
 
     X1, X2 = (build_pcca_matrix(probe, sensitive[region], args.event) for region in REGIONS)
     dims = range(1, args.max_dims + 1)
     errors, baseline = evaluate_latent_dims(X1, X2, dims)
     for k, error in zip(dims, errors):
-        print(f"{k:2d} latent dimensions: held-out RMSE {error:.3f}")
+        print(f"{k:2d} latent dimensions: held-out RMSE {error:.3f} "
+              f"({1 - error / baseline:.1%} below baseline)")
     print(f"mean-only baseline: {baseline:.3f}")
+    # Pair each SCdg trial with the SCiw trial 10 later. Only slow drift can still help.
+    (wrong,), wrong_baseline = evaluate_latent_dims(X1[:-10], X2[10:], [args.max_dims])
+    print(f"wrong-trial control: {1 - wrong / wrong_baseline:.1%} below baseline")
 
     plt.figure()
     plt.plot(dims, errors, marker="o", label=f"{REGIONS[0]} to {REGIONS[1]}")
@@ -102,7 +112,7 @@ def main():
     plt.ylabel("Held-out RMSE")
     plt.title("PCCA cross-region prediction error")
     plt.legend()
-    plt.savefig("results/pcca_heldout_rmse.png", dpi=300, bbox_inches="tight")
+    plt.savefig("results/pcca_heldout_rmse.png", dpi=200, bbox_inches="tight")
 
 
 if __name__ == "__main__":

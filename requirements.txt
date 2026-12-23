@@ -3,6 +3,9 @@ ibllib>=3.2
 ONE-api>=3.0
 iblatlas
 numpy
+scipy
+pandas
+pyarrow
 matplotlib
 scikit-learn
 statsmodels

@@ -1,15 +1,11 @@
 """Exploratory plots for single clusters: permutation-test curves, PSTHs and rasters."""
 
-import os
-
 import matplotlib.pyplot as plt
 import numpy as np
 from brainbox.singlecell import bin_spikes
 
 from preprocessing import (
     bin_events,
-    load_cluster_data,
-    load_probe,
     permutation_test,
     sort_trials_condition,
     stimulus_side,
@@ -88,8 +84,10 @@ def plot_difference_with_significance(time_bins,
     plt.xlabel("Time (s)")
     plt.ylabel("Difference in Firing Rate (Hz)")
     plt.legend()
-    plt.savefig(f"results/{title.replace(" - ", "_").replace(" ", "_").lower()}.png", dpi=300, bbox_inches='tight')
+    name = title.replace(" - ", "_").replace(" ", "_").lower()
+    plt.savefig(f"results/{name}.png", dpi=150, bbox_inches="tight")
     plt.close()
+
 
 def plot_raster_psth(axs, spike_times, event_times, trial_idx, dividers, colors, labels,
                      pre_time=0.5, post_time=1.0, raster_bin=0.01, psth_bin=0.02):
@@ -170,60 +168,32 @@ def plot_raster_psth(axs, spike_times, event_times, trial_idx, dividers, colors,
     axs[1].set_xlim([-pre_time, post_time + width])
 
 
-def plot_cluster_all(pid, cluster_id, one, ba):
+def plot_cluster_all(probe, cluster_id):
+    """Save three figures for one cluster: left/right, correct/incorrect, and all trials.
+
+    Each figure has a row for stimulus onset, first movement and feedback, with
+    the average firing rate beside a raster of every trial.
     """
-    1) Loads data for a single cluster (must be 'good').
-    2) Creates 3 separate figures:
-       (a) Left vs Right
-       (b) Correct vs Incorrect
-       (c) All Trials
-    3) Each figure has 3 rows (stimOn, firstMove, feedback).
-       Each row has 2 subplots (PSTH + Raster).
-    """
+    if cluster_id not in probe["clusters"]["cluster_id"]:
+        raise ValueError(f"Cluster {cluster_id} is not a good cluster in {probe['name']}.")
+    spikes, trials = probe["spikes"], probe["trials"]
+    spike_times = spikes["times"][spikes["clusters"] == cluster_id]
+    region = probe["clusters"]["acronym"][probe["clusters"]["cluster_id"] == cluster_id][0]
+    events = {"stimOn_times": "Stimulus onset", "firstMovement_times": "First movement",
+              "feedback_times": "Feedback"}
 
-    # load data and confirm cluster is good
-    spikes_g, clusters, sl = load_cluster_data(pid, cluster_id, one, ba)
-
-    event_names = ["stimOn_times", "firstMovement_times", "feedback_times"]
-
-    conditions = ["left-right", "correct-incorrect", "all"]
-    condition_titles = ["Left vs Right", "Correct vs Incorrect", "All Trials"]
-
-    for cond, cond_title in zip(conditions, condition_titles):
-        fig, axs = plt.subplots(nrows=3, ncols=2, figsize=(10, 12), sharex=False)
-        fig.suptitle(f"PID={pid}, Cluster={cluster_id}\nCondition: {cond_title}", fontsize=16)
-
-        for i, evt_name in enumerate(event_names):
-            if evt_name not in sl.trials.columns:
-                print(f"Warning: {evt_name} not found in sl.trials.")
-                continue
-
-            trial_idx, dividers, colors, labels = sort_trials_condition(sl, condition=cond)
-
-            event_times = sl.trials[evt_name].to_numpy()
-            ax_psth = axs[i, 0]
-            ax_raster = axs[i, 1]
-            # plot PSTH + raster
-            plot_raster_psth(
-                axs=[ax_psth, ax_raster],
-                spike_times=spikes_g['times'][spikes_g['clusters'] == cluster_id],
-                event_times=event_times,
-                trial_idx=trial_idx,
-                dividers=dividers,
-                colors=colors,
-                labels=labels,
-                pre_time=0.5,
-                post_time=1.0,
-                raster_bin=0.01,
-                psth_bin=0.02
-            )
-
-            ax_psth.set_title(evt_name)
-            if i == 2:
-                ax_raster.set_xlabel("Time (s)")
-
+    for condition, title in (("left-right", "left or right stimulus"),
+                             ("correct-incorrect", "correct or incorrect choice"),
+                             ("all", "all trials")):
+        fig, axs = plt.subplots(nrows=3, ncols=2, figsize=(10, 12))
+        fig.suptitle(f"Cluster {cluster_id} ({region}): {title}", fontsize=16)
+        trial_idx, dividers, colors, labels = sort_trials_condition(trials, condition)
+        for row, (event, name) in zip(axs, events.items()):
+            plot_raster_psth(row, spike_times, trials[event].to_numpy(), trial_idx,
+                             dividers, colors, labels)
+            row[0].set_title(name)
+        for ax in axs[-1]:
+            ax.set_xlabel("Time from event (s)")
         plt.tight_layout()
-        filename = f"PID_{pid}_Cluster_{cluster_id}_{cond}"
-        plt.savefig(f"results/{filename}.png", dpi=300, bbox_inches='tight')
+        plt.savefig(f"results/cluster_{cluster_id}_{condition}.png", dpi=150, bbox_inches="tight")
         plt.close()
-
