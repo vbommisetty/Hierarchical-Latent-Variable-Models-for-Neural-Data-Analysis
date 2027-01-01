@@ -2,7 +2,7 @@
 
 How much do two neighboring layers of the superior colliculus, a midbrain area that helps turn what an animal sees into movement, share from one trial to the next? This project models that shared activity with hidden signals and tests the models on trials they never saw.
 
-UC San Diego data science capstone, 2024-25, by Vai Bommisetty and Beomsuk Seo, mentored by Prof. Mikio Aoi. Vai corrected and extended it in December 2026.
+UC San Diego data science capstone, 2024-25, by Vai Bommisetty, mentored by Prof. Mikio Aoi. Corrected and extended in December 2026.
 
 [Project website](https://vbommisetty.github.io/Hierarchical-Latent-Variable-Models-for-Neural-Data-Analysis/) · [2025 paper](Hierarchical%20Latent%20Variable%20Models%20for%20Neural%20Data%20Analysis.pdf) · [2025 poster](Capstone%20Poster.pdf)
 

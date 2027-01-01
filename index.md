@@ -2,7 +2,6 @@
 
 ## Authors:
 - **Vai Bommisetty**
-- **Beomsuk Seo**
 - **Mentor: Mikio Aoi** (maoi@ucsd.edu)  
 
 ---
